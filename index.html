@@ -8,7 +8,7 @@
     <meta name="theme-color" content="#000000">
     <title>Live Composite Master</title>
     <link rel="manifest" href="/manifest.json">
-        <link rel="apple-touch-icon" href="/icon-512.png">
+        <link rel="apple-touch-icon" href="icon-512.png">
     <style>
         * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
         html, body {
@@ -498,7 +498,7 @@
             }, 'image/png');
         });
 
-        if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
+        if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); }
         startCamera();
     </script>
 </body>
