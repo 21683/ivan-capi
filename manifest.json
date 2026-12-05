@@ -1,8 +1,9 @@
 {
+  "id": "/ivan-capi/",
   "name": "Ivan Capi",
   "short_name": "Ivan Capi",
-  "start_url": "./index.html",
-  "scope": "./",
+  "start_url": "/ivan-capi/",
+  "scope": "/ivan-capi/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#000000",
@@ -18,7 +19,8 @@
       "src": "icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
+
