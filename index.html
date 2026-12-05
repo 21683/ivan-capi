@@ -6,8 +6,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#000000">
-    <title>Live Composite Master</title>
-    <link rel="manifest" href="/manifest.json">
+    <title>Ivan Capi</title>
+    <meta name="apple-mobile-web-app-title" content="Ivan Capi">
+    <link rel="manifest" href="manifest.json">
+
         <link rel="apple-touch-icon" href="icon-512.png">
     <style>
         * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
@@ -498,7 +500,7 @@
             }, 'image/png');
         });
 
-        if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); }
+               if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); }
         startCamera();
     </script>
 </body>
