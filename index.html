@@ -2,15 +2,14 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#000000">
     <title>Ivan Capi</title>
     <meta name="apple-mobile-web-app-title" content="Ivan Capi">
     <link rel="manifest" href="manifest.json">
-
-        <link rel="apple-touch-icon" href="icon-512.png">
+    <link rel="apple-touch-icon" href="icon-512.png">
     <style>
         * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
         html, body {
@@ -38,18 +37,20 @@
             display: none; z-index: 5;
         }
         .top-bar {
-            position: fixed; top: env(safe-area-inset-top, 10px); left: 0; right: 0;
+            position: fixed;
+            top: max(12px, env(safe-area-inset-top));
+            left: 0; right: 0;
             display: flex; justify-content: space-between; align-items: center;
-            padding: 10px; z-index: 10; gap: 4px;
+            padding: 8px 12px; z-index: 10; gap: 4px;
         }
         .timer {
             font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 700; color: #ff4d4d;
-            background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(8px);
+            background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
             padding: 5px 8px; border-radius: 8px; visibility: hidden;
         }
         .timer.active { visibility: visible; }
         .pill-btn {
-            background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px);
+            background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
             color: #fff; border: 1px solid rgba(255,255,255,0.25);
             padding: 7px 9px; border-radius: 20px; font-size: 11px; cursor: pointer;
         }
@@ -59,18 +60,20 @@
         .ui-hidden { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
         .pro-drawer {
             display: none; flex-direction: column; gap: 6px;
-            background: rgba(15, 15, 18, 0.82); backdrop-filter: blur(10px);
+            background: rgba(15, 15, 18, 0.85); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
             padding: 9px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.2);
         }
         .pro-drawer.open { display: flex; }
         .pro-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #f4a261; font-weight: bold; }
         .bottom-panel {
-            position: fixed; bottom: env(safe-area-inset-bottom, 0px); left: 0; right: 0;
-            padding: 8px 12px 16px; display: flex; flex-direction: column; gap: 7px;
+            position: fixed;
+            bottom: 0; left: 0; right: 0;
+            padding: 8px 12px max(24px, env(safe-area-inset-bottom));
+            display: flex; flex-direction: column; gap: 7px;
             z-index: 10; transition: opacity 0.25s ease;
         }
         .mode-selector {
-            display: flex; background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px);
+            display: flex; background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
             border: 1px solid rgba(255,255,255,0.15); border-radius: 10px; padding: 3px;
         }
         .mode-btn {
@@ -81,7 +84,7 @@
         .settings-row { display: flex; gap: 6px; }
         .slider-box {
             flex: 1; display: flex; flex-direction: column; gap: 3px;
-            background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(6px);
+            background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
             padding: 5px 7px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15);
         }
         .slider-header { display: flex; justify-content: space-between; font-size: 10px; color: #fff; }
@@ -91,7 +94,7 @@
         .btn-action {
             padding: 11px 5px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2);
             font-weight: 600; font-size: 12px; cursor: pointer;
-            background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(8px);
+            background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
             color: white; flex: 1; text-align: center;
         }
         .btn-video { background: rgba(230, 126, 34, 0.85); }
@@ -119,7 +122,8 @@
     </div>
 
     <div class="viewport">
-        <video id="video" autoplay playsinline style="display: none;"></video>
+        <!-- muted y playsinline son obligatorios en iOS para que no se congele la cámara al abrir -->
+        <video id="video" autoplay muted playsinline style="display: none;"></video>
         <canvas id="canvas"></canvas>
         <div id="gridOverlay" class="grid-overlay"></div>
         <div id="countdown" class="countdown-overlay">3</div>
@@ -187,8 +191,14 @@
     <script>
         const video = document.getElementById('video');
         const canvas = document.getElementById('canvas');
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { alpha: false });
         
+        // Lienzo puente obligatorio para que Safari en iPhone ejecute Live Composite sin fallos
+        const tempCanvas = document.createElement('canvas');
+        const tempCtx = tempCanvas.getContext('2d', { alpha: false });
+
+        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
         const btnShutter = document.getElementById('btnShutter');
         const btnSwitchCam = document.getElementById('btnSwitchCam');
         const btnPro = document.getElementById('btnPro');
@@ -243,6 +253,7 @@
         let mediaRecorder = null;
         let recordedChunks = [];
         let videoBlobUrl = null;
+        let videoExt = 'webm';
 
         let isClapActive = false;
         let audioCtx = null;
@@ -305,42 +316,34 @@
             try {
                 await track.applyConstraints({ advanced: [constraintObj] });
                 proStatus.textContent = "Modo Manual Activo";
-            } catch (e) { proStatus.textContent = "Limitado por navegador"; }
+            } catch (e) { proStatus.textContent = isIOS ? "Bloqueado por Apple iOS" : "Limitado por navegador"; }
         }
 
         isoSlider.addEventListener('input', (e) => {
-            const val = parseInt(e.target.value, 10);
-            isoVal.textContent = val;
+            const val = parseInt(e.target.value, 10); isoVal.textContent = val;
             applyManualConstraint({ exposureMode: 'manual', iso: val });
         });
-
         shutterSlider.addEventListener('input', (e) => {
-            const val = parseFloat(e.target.value);
-            const sec = val / 1000000;
+            const val = parseFloat(e.target.value); const sec = val / 1000000;
             shutterVal.textContent = sec >= 1 ? `${sec.toFixed(1)}s` : `1/${Math.round(1/sec)}s`;
             applyManualConstraint({ exposureMode: 'manual', exposureTime: val });
         });
-
         focusSlider.addEventListener('input', (e) => {
-            const val = parseFloat(e.target.value);
-            focusVal.textContent = val.toFixed(2);
+            const val = parseFloat(e.target.value); focusVal.textContent = val.toFixed(2);
             applyManualConstraint({ focusMode: 'manual', focusDistance: val });
         });
-
         wbSlider.addEventListener('input', (e) => {
-            const val = parseInt(e.target.value, 10);
-            wbVal.textContent = `${val}K`;
+            const val = parseInt(e.target.value, 10); wbVal.textContent = `${val}K`;
             applyManualConstraint({ whiteBalanceMode: 'manual', colorTemperature: val });
         });
 
         btnAutoReset.addEventListener('click', async () => {
             if (!currentStream) return;
-            try {
-                await currentStream.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: 'continuous', focusMode: 'continuous', whiteBalanceMode: 'continuous' }] });
-            } catch (e) {}
+            try { await currentStream.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: 'continuous', focusMode: 'continuous', whiteBalanceMode: 'continuous' }] }); } catch (e) {}
             isoVal.textContent = shutterVal.textContent = focusVal.textContent = wbVal.textContent = 'Auto';
             proStatus.textContent = 'Modo Automático';
         });
+
         function configureSensorRanges(track) {
             camCapabilities = track.getCapabilities ? track.getCapabilities() : {};
             if (camCapabilities.iso) {
@@ -360,30 +363,40 @@
             } else { wbSlider.disabled = true; wbVal.textContent = 'N/D'; }
         }
 
-        function drawZoomedFrame() {
-            const zoom = parseFloat(zoomSlider.value);
-            const sw = video.videoWidth / zoom; const sh = video.videoHeight / zoom;
-            ctx.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
-        }
-
+        // Arranca cámara sin restricciones rígidas para evitar el bloqueo inicial en iPhone
         async function startCamera() {
             if (currentStream) currentStream.getTracks().forEach(track => track.stop());
             isTorchOn = false; btnTorch.classList.remove('active-tool');
-            const isPortrait = window.innerHeight > window.innerWidth;
-            const aspect = isPortrait ? window.innerHeight / window.innerWidth : window.innerWidth / window.innerHeight;
 
             try {
                 currentStream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: currentFacingMode, width: { ideal: 1920 }, height: { ideal: 1080 }, aspectRatio: { ideal: aspect } },
+                    video: { facingMode: currentFacingMode, width: { ideal: 1920 }, height: { ideal: 1080 } },
                     audio: false
                 });
                 video.srcObject = currentStream;
+                await video.play();
                 configureSensorRanges(currentStream.getVideoTracks()[0]);
-                video.onloadedmetadata = () => {
-                    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-                    if (!isCapturing && !hasFinishedCapture) drawPreview();
+                
+                const setSizes = () => {
+                    if (video.videoWidth > 0) {
+                        canvas.width = tempCanvas.width = video.videoWidth;
+                        canvas.height = tempCanvas.height = video.videoHeight;
+                        if (!isCapturing && !hasFinishedCapture) drawPreview();
+                    }
                 };
+                if (video.readyState >= 2) setSizes();
+                else video.onloadedmetadata = setSizes;
             } catch (err) { alert('Error de cámara: ' + err.message); }
+        }
+        // Copia primero el vídeo al lienzo puente para que iPhone mezcle las luces correctamente
+        function copyVideoToTempWithZoom() {
+            if (video.readyState < 2) return;
+            const zoom = parseFloat(zoomSlider.value);
+            const sw = video.videoWidth / zoom;
+            const sh = video.videoHeight / zoom;
+            tempCtx.globalCompositeOperation = 'source-over';
+            tempCtx.globalAlpha = 1.0;
+            tempCtx.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, tempCanvas.width, tempCanvas.height);
         }
 
         btnTorch.addEventListener('click', async () => {
@@ -397,19 +410,24 @@
 
         function drawPreview() {
             if (!isCapturing && !hasFinishedCapture) {
-                ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1.0;
-                drawZoomedFrame();
+                copyVideoToTempWithZoom();
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.globalAlpha = 1.0;
+                ctx.drawImage(tempCanvas, 0, 0);
+
                 const darkAmount = parseInt(baseDarkSlider.value, 10) / 100;
                 if (darkAmount > 0) { ctx.fillStyle = `rgba(0, 0, 0, ${darkAmount})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
                 requestAnimationFrame(drawPreview);
             }
         }
 
+        // Fusión desde tempCanvas -> canvas (funciona al 100% en Safari iOS y Chrome Android)
         function processLiveComposite() {
             if (!isCapturing) return;
+            copyVideoToTempWithZoom();
             ctx.globalCompositeOperation = blendMode;
             ctx.globalAlpha = blendMode === 'screen' ? 0.08 : 1.0;
-            drawZoomedFrame();
+            ctx.drawImage(tempCanvas, 0, 0);
             animationFrameId = requestAnimationFrame(processLiveComposite);
         }
 
@@ -440,19 +458,26 @@
                 timerDisplay.textContent = `${String(Math.floor(secondsElapsed / 60)).padStart(2, '0')}:${String(secondsElapsed % 60).padStart(2, '0')}`;
             }, 1000);
 
-            ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1.0;
-            drawZoomedFrame();
+            // Fotograma base inicial
+            copyVideoToTempWithZoom();
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.globalAlpha = 1.0;
+            ctx.drawImage(tempCanvas, 0, 0);
             const darkAmount = parseInt(baseDarkSlider.value, 10) / 100;
             if (darkAmount > 0) { ctx.fillStyle = `rgba(0, 0, 0, ${darkAmount})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
 
+            // Grabación de vídeo compatible con MP4 (iOS) y WebM (Android)
             recordedChunks = [];
             if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
             videoBlobUrl = null;
             try {
-                mediaRecorder = new MediaRecorder(canvas.captureStream(30));
+                const isMP4 = typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('video/mp4');
+                const mimeType = isMP4 ? 'video/mp4' : 'video/webm';
+                videoExt = isMP4 ? 'mp4' : 'webm';
+                mediaRecorder = new MediaRecorder(canvas.captureStream(30), { mimeType });
                 mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
                 mediaRecorder.onstop = () => {
-                    videoBlobUrl = URL.createObjectURL(new Blob(recordedChunks, { type: 'video/webm' }));
+                    videoBlobUrl = URL.createObjectURL(new Blob(recordedChunks, { type: mimeType }));
                     btnVideo.disabled = false;
                 };
                 mediaRecorder.start();
@@ -482,26 +507,49 @@
             btnReset.disabled = btnSave.disabled = btnVideo.disabled = btnShare.disabled = true;
             drawPreview();
         });
+
+        // Guardado nativo para carrete de iPhone y descarga directa en Android
         btnSave.addEventListener('click', () => {
-            const link = document.createElement('a'); link.download = `LiveComposite_${Date.now()}.png`;
-            link.href = canvas.toDataURL('image/png'); link.click();
+            if (isIOS) {
+                canvas.toBlob(async (blob) => {
+                    const file = new File([blob], `IvanCapi_${Date.now()}.png`, { type: 'image/png' });
+                    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                        try { await navigator.share({ files: [file] }); } catch (e) {}
+                    } else { window.open(canvas.toDataURL('image/png'), '_blank'); }
+                }, 'image/png');
+            } else {
+                const link = document.createElement('a'); link.download = `IvanCapi_${Date.now()}.png`;
+                link.href = canvas.toDataURL('image/png'); link.click();
+            }
         });
-        btnVideo.addEventListener('click', () => {
+
+        btnVideo.addEventListener('click', async () => {
             if (!videoBlobUrl) return;
-            const link = document.createElement('a'); link.download = `LiveComposite_Proceso_${Date.now()}.webm`;
+            if (isIOS) {
+                try {
+                    const blob = await (await fetch(videoBlobUrl)).blob();
+                    const file = new File([blob], `IvanCapi_Video_${Date.now()}.${videoExt}`, { type: `video/${videoExt}` });
+                    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                        await navigator.share({ files: [file] }); return;
+                    }
+                } catch (e) {}
+            }
+            const link = document.createElement('a'); link.download = `IvanCapi_Proceso_${Date.now()}.${videoExt}`;
             link.href = videoBlobUrl; link.click();
         });
+
         btnShare.addEventListener('click', () => {
             canvas.toBlob(async (blob) => {
-                const file = new File([blob], `LiveComposite_${Date.now()}.png`, { type: 'image/png' });
+                const file = new File([blob], `IvanCapi_${Date.now()}.png`, { type: 'image/png' });
                 if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                    try { await navigator.share({ files: [file], title: 'Foto Live Composite' }); } catch (err) {}
-                } else alert('Usa el botón Foto para descargar la imagen en tu galería.');
+                    try { await navigator.share({ files: [file], title: 'Foto Ivan Capi' }); } catch (err) {}
+                } else alert('Usa el botón Foto para guardar la imagen.');
             }, 'image/png');
         });
 
-               if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); }
+        if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); }
         startCamera();
     </script>
 </body>
 </html>
+
