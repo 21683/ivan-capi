@@ -28,6 +28,22 @@
             background-size: 33.33% 33.33%;
         }
         .grid-overlay.visible { display: block; }
+        .focus-ring {
+            position: absolute;
+            width: 68px; height: 68px;
+            border: 2px solid #ffd166;
+            border-radius: 10px;
+            box-shadow: 0 0 12px rgba(255, 209, 102, 0.6);
+            transform: translate(-50%, -50%) scale(1.3);
+            opacity: 0;
+            pointer-events: none;
+            transition: transform 0.2s ease, opacity 0.3s ease;
+            z-index: 4;
+        }
+        .focus-ring.active {
+            transform: translate(-50%, -50%) scale(1);
+            opacity: 1;
+        }
         .countdown-overlay {
             position: absolute; top: 50%; left: 50%;
             transform: translate(-50%, -50%);
@@ -63,7 +79,6 @@
         }
         .pro-drawer.open { display: flex; }
         .pro-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #f4a261; font-weight: bold; }
-        /* Modal de Galería interna */
         .gallery-modal {
             display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.95);
             z-index: 50; flex-direction: column; justify-content: space-between;
@@ -126,14 +141,14 @@
         <button id="btnSwitchCam" class="pill-btn">🔄</button>
     </div>
 
-    <div class="viewport">
+    <div id="viewport" class="viewport">
         <video id="video" autoplay muted playsinline style="display: none;"></video>
         <canvas id="canvas"></canvas>
         <div id="gridOverlay" class="grid-overlay"></div>
+        <div id="focusRing" class="focus-ring"></div>
         <div id="countdown" class="countdown-overlay">3</div>
     </div>
 
-    <!-- Modal de Galería para ver Foto o Vídeo -->
     <div id="galleryModal" class="gallery-modal">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <div class="mode-selector" style="width: 180px;">
@@ -154,7 +169,6 @@
     <div id="bottomPanel" class="bottom-panel">
         <div id="hideableControls" style="display: flex; flex-direction: column; gap: 7px;">
             
-            <!-- Caja PRO original con las 4 opciones activas en iPhone y Android -->
             <div id="proDrawer" class="pro-drawer">
                 <div class="pro-header">
                     <span id="proStatus">Modo Automático</span>
@@ -221,6 +235,8 @@
 
         const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+        const viewport = document.getElementById('viewport');
+        const focusRing = document.getElementById('focusRing');
         const btnShutter = document.getElementById('btnShutter');
         const btnSwitchCam = document.getElementById('btnSwitchCam');
         const btnPro = document.getElementById('btnPro');
@@ -272,12 +288,10 @@
         let secondsElapsed = 0;
         let camCapabilities = {};
 
-        // Parámetros híbridos para que ISO, Velocidad, Enfoque y Color funcionen en iPhone y Android
         let simBrightness = 100;
-        let simShutterSteps = 1; // 1 = rápido, >1 = acumulación de fotogramas (simula baja velocidad de obturación)
+        let simContrast = 100;
+        let simWarmth = 0;
         let simBlur = 0;
-        let simWarmth = 0; // -40 frío a +40 cálido
-        let stepBuffer = [];
 
         let mediaRecorder = null;
         let recordedChunks = [];
@@ -325,6 +339,36 @@
                 alert('Permite el micrófono para activar el disparo por palmada o voz.');
             }
         });
+        let focusTimeout = null;
+        viewport.addEventListener('pointerdown', async (e) => {
+            if (isCapturing) return;
+            const rect = viewport.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            focusRing.style.left = `${x}px`;
+            focusRing.style.top = `${y}px`;
+            focusRing.classList.add('active');
+            clearTimeout(focusTimeout);
+            focusTimeout = setTimeout(() => focusRing.classList.remove('active'), 1400);
+
+            if (!currentStream) return;
+            const track = currentStream.getVideoTracks()[0];
+            const normX = Math.max(0, Math.min(1, x / rect.width));
+            const normY = Math.max(0, Math.min(1, y / rect.height));
+
+            try {
+                const adv = [];
+                if (camCapabilities.pointsOfInterest) {
+                    adv.push({ pointsOfInterest: [{ x: normX, y: normY }] });
+                }
+                if (camCapabilities.focusMode) {
+                    adv.push({ focusMode: 'single-shot' });
+                }
+                if (adv.length > 0) await track.applyConstraints({ advanced: adv });
+            } catch (err) {}
+        });
+
         btnPro.addEventListener('click', () => { proDrawer.classList.toggle('open'); btnPro.classList.toggle('active-tool'); });
         baseDarkSlider.addEventListener('input', (e) => baseDarkVal.textContent = `${e.target.value}%`);
         zoomSlider.addEventListener('input', (e) => zoomVal.textContent = `${parseFloat(e.target.value).toFixed(1)}x`);
@@ -345,16 +389,14 @@
             try { await currentStream.getVideoTracks()[0].applyConstraints({ advanced: [constraintObj] }); } catch (e) {}
         }
 
-        // 1. ISO (Sensor real en Android + Ganancia de luz en iPhone)
         isoSlider.addEventListener('input', (e) => {
             const val = parseInt(e.target.value, 10);
             isoVal.textContent = val;
             proStatus.textContent = "Manual Activo";
             if (camCapabilities.iso) applyManualConstraint({ exposureMode: 'manual', iso: val });
-            simBrightness = 60 + ((val - 100) / 3100) * 140; // De 60% a 200% de luz
+            simBrightness = 40 + ((val - 100) / 3100) * 160;
         });
 
-        // 2. Velocidad (Sensor real en Android + Acumulación de fotogramas para unir trazos en iPhone)
         shutterSlider.addEventListener('input', (e) => {
             const val = parseInt(e.target.value, 10);
             proStatus.textContent = "Manual Activo";
@@ -362,16 +404,14 @@
                 const sec = val / 1000000;
                 shutterVal.textContent = sec >= 1 ? `${sec.toFixed(1)}s` : `1/${Math.round(1/sec)}s`;
                 applyManualConstraint({ exposureMode: 'manual', exposureTime: val });
-                simShutterSteps = 1;
+                simContrast = 100;
             } else {
-                // En iPhone: 1 a 100 equivale de 1/60s (rápido) a 1/4s (lento, une puntos)
                 const denom = Math.max(4, Math.round(60 - (val * 0.56)));
                 shutterVal.textContent = `1/${denom}s`;
-                simShutterSteps = Math.max(1, Math.round(val / 15));
+                simContrast = 80 + (val * 0.6);
             }
         });
 
-        // 3. Enfoque MF (Sensor real en Android + Nitidez/Suavizado en iPhone)
         focusSlider.addEventListener('input', (e) => {
             const val = parseFloat(e.target.value);
             proStatus.textContent = "Manual Activo";
@@ -381,36 +421,34 @@
                 simBlur = 0;
             } else {
                 focusVal.textContent = `${Math.round(val)}%`;
-                simBlur = val > 50 ? (val - 50) * 0.08 : 0;
+                simBlur = val > 55 ? (val - 55) * 0.06 : 0;
             }
         });
 
-        // 4. Color WB Kelvin (Sensor real en Android + Temperatura de color en iPhone)
         wbSlider.addEventListener('input', (e) => {
             const val = parseInt(e.target.value, 10);
             wbVal.textContent = `${val}K`;
             proStatus.textContent = "Manual Activo";
             if (camCapabilities.colorTemperature) applyManualConstraint({ whiteBalanceMode: 'manual', colorTemperature: val });
-            simWarmth = (val - 5000) / 60; // Negativo = azul frío, Positivo = ámbar cálido
+            simWarmth = (val - 5000) / 60;
         });
 
         btnAutoReset.addEventListener('click', async () => {
             if (currentStream) {
                 try { await currentStream.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: 'continuous', focusMode: 'continuous', whiteBalanceMode: 'continuous' }] }); } catch (e) {}
             }
-            simBrightness = 100; simShutterSteps = 1; simBlur = 0; simWarmth = 0;
+            simBrightness = 100; simContrast = 100; simWarmth = 0; simBlur = 0;
             isoVal.textContent = shutterVal.textContent = focusVal.textContent = wbVal.textContent = 'Auto';
             proStatus.textContent = 'Modo Automático';
         });
 
         function configureSensorRanges(track) {
             camCapabilities = track.getCapabilities ? track.getCapabilities() : {};
-            // Nunca se deshabilitan (disabled = false) para que siempre funcionen en iPhone y Android
             isoSlider.disabled = shutterSlider.disabled = focusSlider.disabled = wbSlider.disabled = false;
 
             if (camCapabilities.iso) {
                 isoSlider.min = camCapabilities.iso.min; isoSlider.max = camCapabilities.iso.max; isoSlider.step = camCapabilities.iso.step || 10;
-            } else { isoSlider.min = 100; isoSlider.max = 3200; isoSlider.step = 50; isoSlider.value = 400; }
+            } else { isoSlider.min = 100; isoSlider.max = 3200; isoSlider.step = 50; isoSlider.value = 1150; }
 
             if (camCapabilities.exposureTime) {
                 shutterSlider.min = camCapabilities.exposureTime.min; shutterSlider.max = camCapabilities.exposureTime.max; shutterSlider.step = camCapabilities.exposureTime.step || 100;
@@ -449,7 +487,7 @@
             } catch (err) { alert('Error de cámara: ' + err.message); }
         }
 
-        function renderVideoToTemp() {
+        function copyVideoToTempWithZoom() {
             if (video.readyState < 2) return;
             const zoom = parseFloat(zoomSlider.value);
             const sw = video.videoWidth / zoom;
@@ -457,16 +495,39 @@
 
             tempCtx.globalCompositeOperation = 'source-over';
             tempCtx.globalAlpha = 1.0;
-            tempCtx.filter = `brightness(${simBrightness}%) blur(${simBlur}px)`;
             tempCtx.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, tempCanvas.width, tempCanvas.height);
-            tempCtx.filter = 'none';
 
-            // Balance de blancos (temperatura Kelvin cálida o fría)
+            // Control real de ISO / Exposición compatible con Safari iOS y Android
+            if (simBrightness > 100) {
+                const boost = Math.min(1.0, (simBrightness - 100) / 100);
+                tempCtx.globalCompositeOperation = 'screen';
+                tempCtx.globalAlpha = boost * 0.85;
+                tempCtx.drawImage(tempCanvas, 0, 0);
+                tempCtx.globalAlpha = 1.0;
+                tempCtx.globalCompositeOperation = 'source-over';
+            } else if (simBrightness < 100) {
+                const dim = (100 - simBrightness) / 100;
+                tempCtx.fillStyle = `rgba(0, 0, 0, ${dim})`;
+                tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+            }
+
+            if (simBlur > 0) {
+                tempCtx.globalAlpha = Math.min(0.6, simBlur * 0.15);
+                tempCtx.drawImage(tempCanvas, -2, -2, tempCanvas.width + 4, tempCanvas.height + 4);
+                tempCtx.globalAlpha = 1.0;
+            }
+
             if (Math.abs(simWarmth) > 2) {
                 tempCtx.globalCompositeOperation = 'color';
                 tempCtx.fillStyle = simWarmth > 0 ? `rgba(255, 160, 50, ${Math.min(0.45, simWarmth / 90)})` : `rgba(60, 140, 255, ${Math.min(0.45, Math.abs(simWarmth) / 90)})`;
                 tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
                 tempCtx.globalCompositeOperation = 'source-over';
+            }
+
+            const darkAmount = parseInt(baseDarkSlider.value, 10) / 100;
+            if (darkAmount > 0) {
+                tempCtx.fillStyle = `rgba(0, 0, 0, ${darkAmount})`;
+                tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
             }
         }
 
@@ -481,31 +542,20 @@
 
         function drawPreview() {
             if (!isCapturing && !hasFinishedCapture) {
-                renderVideoToTemp();
+                copyVideoToTempWithZoom();
                 ctx.globalCompositeOperation = 'source-over';
                 ctx.globalAlpha = 1.0;
                 ctx.drawImage(tempCanvas, 0, 0);
-
-                const darkAmount = parseInt(baseDarkSlider.value, 10) / 100;
-                if (darkAmount > 0) { ctx.fillStyle = `rgba(0, 0, 0, ${darkAmount})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
                 requestAnimationFrame(drawPreview);
             }
         }
 
         function processLiveComposite() {
             if (!isCapturing) return;
-            renderVideoToTemp();
-
-            // Si la velocidad es baja en iPhone, interpola movimiento entre fotogramas para suavizar trazos
-            if (simShutterSteps > 1) {
-                ctx.globalCompositeOperation = blendMode;
-                ctx.globalAlpha = 1.0 / simShutterSteps;
-                ctx.drawImage(tempCanvas, 0, 0);
-            }
+            copyVideoToTempWithZoom();
             ctx.globalCompositeOperation = blendMode;
             ctx.globalAlpha = blendMode === 'screen' ? 0.08 : 1.0;
             ctx.drawImage(tempCanvas, 0, 0);
-
             animationFrameId = requestAnimationFrame(processLiveComposite);
         }
 
@@ -535,12 +585,10 @@
                 timerDisplay.textContent = `${String(Math.floor(secondsElapsed / 60)).padStart(2, '0')}:${String(secondsElapsed % 60).padStart(2, '0')}`;
             }, 1000);
 
-            renderVideoToTemp();
+            copyVideoToTempWithZoom();
             ctx.globalCompositeOperation = 'source-over';
             ctx.globalAlpha = 1.0;
             ctx.drawImage(tempCanvas, 0, 0);
-            const darkAmount = parseInt(baseDarkSlider.value, 10) / 100;
-            if (darkAmount > 0) { ctx.fillStyle = `rgba(0, 0, 0, ${darkAmount})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
 
             recordedChunks = [];
             if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
@@ -617,7 +665,6 @@
         btnSave.addEventListener('click', triggerPhotoSave);
         btnVideo.addEventListener('click', triggerVideoSave);
 
-        // Control de la Galería interna
         const galleryModal = document.getElementById('galleryModal');
         const galleryImg = document.getElementById('galleryImg');
         const galleryVid = document.getElementById('galleryVid');
