@@ -18,7 +18,7 @@
             width: 100%; height: 100%; overflow: hidden;
             position: fixed; inset: 0;
         }
-        .viewport { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
+        .viewport { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; touch-action: none; }
         canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
         .grid-overlay {
             position: absolute; inset: 0; pointer-events: none; display: none;
@@ -30,15 +30,15 @@
         .grid-overlay.visible { display: block; }
         .focus-ring {
             position: absolute;
-            width: 68px; height: 68px;
+            width: 72px; height: 72px;
             border: 2px solid #ffd166;
-            border-radius: 10px;
-            box-shadow: 0 0 12px rgba(255, 209, 102, 0.6);
-            transform: translate(-50%, -50%) scale(1.3);
+            border-radius: 12px;
+            box-shadow: 0 0 15px rgba(255, 209, 102, 0.8);
+            transform: translate(-50%, -50%) scale(1.35);
             opacity: 0;
             pointer-events: none;
-            transition: transform 0.2s ease, opacity 0.3s ease;
-            z-index: 4;
+            transition: transform 0.18s ease, opacity 0.25s ease;
+            z-index: 6;
         }
         .focus-ring.active {
             transform: translate(-50%, -50%) scale(1);
@@ -50,7 +50,7 @@
             font-size: 96px; font-weight: bold;
             color: rgba(255, 255, 255, 0.95);
             text-shadow: 0 4px 25px rgba(0,0,0,0.9);
-            display: none; z-index: 5;
+            display: none; z-index: 7;
         }
         .top-bar {
             position: fixed; top: max(12px, env(safe-area-inset-top)); left: 0; right: 0;
@@ -181,7 +181,7 @@
                     </div>
                     <div class="slider-box">
                         <div class="slider-header"><span>Velocidad</span><span id="shutterVal">Auto</span></div>
-                        <input type="range" id="shutterSlider" min="1" max="100" step="1" value="50">
+                        <input type="range" id="shutterSlider" min="0" max="19" step="1" value="11">
                     </div>
                 </div>
                 <div class="settings-row">
@@ -204,7 +204,7 @@
             <div class="settings-row">
                 <div class="slider-box">
                     <div class="slider-header"><span>Fondo oscuro</span><span id="baseDarkVal">0%</span></div>
-                    <input type="range" id="baseDarkSlider" min="0" max="85" value="0">
+                    <input type="range" id="baseDarkSlider" min="0" max="90" value="0">
                 </div>
                 <div class="slider-box">
                     <div class="slider-header"><span>Zoom</span><span id="zoomVal">1.0x</span></div>
@@ -234,6 +234,29 @@
         const tempCtx = tempCanvas.getContext('2d', { alpha: false });
 
         const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+        const SHUTTER_SPEEDS = [
+            { label: 'BULB', us: 1000000, gain: 1.45 },
+            { label: '30s',  us: 1000000, gain: 1.38 },
+            { label: '15s',  us: 1000000, gain: 1.32 },
+            { label: '8s',   us: 1000000, gain: 1.26 },
+            { label: '4s',   us: 1000000, gain: 1.20 },
+            { label: '2s',   us: 1000000, gain: 1.15 },
+            { label: '1s',   us: 1000000, gain: 1.10 },
+            { label: '1/2s', us: 500000,  gain: 1.06 },
+            { label: '1/4s', us: 250000,  gain: 1.03 },
+            { label: '1/8s', us: 125000,  gain: 1.00 },
+            { label: '1/15s', us: 66666,  gain: 0.98 },
+            { label: '1/30s', us: 33333,  gain: 0.95 },
+            { label: '1/60s', us: 16666,  gain: 0.92 },
+            { label: '1/125s', us: 8000,  gain: 0.88 },
+            { label: '1/250s', us: 4000,  gain: 0.84 },
+            { label: '1/500s', us: 2000,  gain: 0.80 },
+            { label: '1/1000s', us: 1000, gain: 0.75 },
+            { label: '1/2000s', us: 500,  gain: 0.70 },
+            { label: '1/4000s', us: 250,  gain: 0.65 },
+            { label: '1/8000s', us: 125,  gain: 0.60 }
+        ];
 
         const viewport = document.getElementById('viewport');
         const focusRing = document.getElementById('focusRing');
@@ -289,7 +312,7 @@
         let camCapabilities = {};
 
         let simBrightness = 100;
-        let simContrast = 100;
+        let simShutterGain = 1.0;
         let simWarmth = 0;
         let simBlur = 0;
 
@@ -340,34 +363,47 @@
             }
         });
         let focusTimeout = null;
-        viewport.addEventListener('pointerdown', async (e) => {
+        async function handleTapFocus(clientX, clientY) {
             if (isCapturing) return;
             const rect = viewport.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
 
             focusRing.style.left = `${x}px`;
             focusRing.style.top = `${y}px`;
+            focusRing.classList.remove('active');
+            void focusRing.offsetWidth;
             focusRing.classList.add('active');
             clearTimeout(focusTimeout);
             focusTimeout = setTimeout(() => focusRing.classList.remove('active'), 1400);
 
             if (!currentStream) return;
             const track = currentStream.getVideoTracks()[0];
-            const normX = Math.max(0, Math.min(1, x / rect.width));
-            const normY = Math.max(0, Math.min(1, y / rect.height));
+            const normX = Math.max(0.01, Math.min(0.99, x / rect.width));
+            const normY = Math.max(0.01, Math.min(0.99, y / rect.height));
 
             try {
-                const adv = [];
+                const constraints = { advanced: [] };
                 if (camCapabilities.pointsOfInterest) {
-                    adv.push({ pointsOfInterest: [{ x: normX, y: normY }] });
+                    constraints.advanced.push({ pointsOfInterest: [{ x: normX, y: normY }] });
                 }
                 if (camCapabilities.focusMode) {
-                    adv.push({ focusMode: 'single-shot' });
+                    if (camCapabilities.focusMode.includes('single-shot')) {
+                        constraints.advanced.push({ focusMode: 'single-shot' });
+                    } else if (camCapabilities.focusMode.includes('continuous')) {
+                        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+                    }
                 }
-                if (adv.length > 0) await track.applyConstraints({ advanced: adv });
+                if (constraints.advanced.length > 0) {
+                    await track.applyConstraints(constraints);
+                }
             } catch (err) {}
-        });
+        }
+
+        viewport.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) handleTapFocus(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: true });
+        viewport.addEventListener('mousedown', (e) => handleTapFocus(e.clientX, e.clientY));
 
         btnPro.addEventListener('click', () => { proDrawer.classList.toggle('open'); btnPro.classList.toggle('active-tool'); });
         baseDarkSlider.addEventListener('input', (e) => baseDarkVal.textContent = `${e.target.value}%`);
@@ -397,18 +433,20 @@
             simBrightness = 40 + ((val - 100) / 3100) * 160;
         });
 
+        // Híbrido: Rango nativo completo en Android (como Versión 8) y escala BULB..1/8000s en iPhone
         shutterSlider.addEventListener('input', (e) => {
-            const val = parseInt(e.target.value, 10);
             proStatus.textContent = "Manual Activo";
             if (camCapabilities.exposureTime) {
+                const val = parseFloat(e.target.value);
                 const sec = val / 1000000;
                 shutterVal.textContent = sec >= 1 ? `${sec.toFixed(1)}s` : `1/${Math.round(1/sec)}s`;
                 applyManualConstraint({ exposureMode: 'manual', exposureTime: val });
-                simContrast = 100;
+                simShutterGain = 1.0;
             } else {
-                const denom = Math.max(4, Math.round(60 - (val * 0.56)));
-                shutterVal.textContent = `1/${denom}s`;
-                simContrast = 80 + (val * 0.6);
+                const idx = parseInt(e.target.value, 10);
+                const speedObj = SHUTTER_SPEEDS[idx] || SHUTTER_SPEEDS[11];
+                shutterVal.textContent = speedObj.label;
+                simShutterGain = speedObj.gain;
             }
         });
 
@@ -437,7 +475,7 @@
             if (currentStream) {
                 try { await currentStream.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: 'continuous', focusMode: 'continuous', whiteBalanceMode: 'continuous' }] }); } catch (e) {}
             }
-            simBrightness = 100; simContrast = 100; simWarmth = 0; simBlur = 0;
+            simBrightness = 100; simShutterGain = 1.0; simWarmth = 0; simBlur = 0;
             isoVal.textContent = shutterVal.textContent = focusVal.textContent = wbVal.textContent = 'Auto';
             proStatus.textContent = 'Modo Automático';
         });
@@ -451,8 +489,15 @@
             } else { isoSlider.min = 100; isoSlider.max = 3200; isoSlider.step = 50; isoSlider.value = 1150; }
 
             if (camCapabilities.exposureTime) {
-                shutterSlider.min = camCapabilities.exposureTime.min; shutterSlider.max = camCapabilities.exposureTime.max; shutterSlider.step = camCapabilities.exposureTime.step || 100;
-            } else { shutterSlider.min = 1; shutterSlider.max = 100; shutterSlider.step = 1; shutterSlider.value = 20; }
+                shutterSlider.min = camCapabilities.exposureTime.min;
+                shutterSlider.max = camCapabilities.exposureTime.max;
+                shutterSlider.step = camCapabilities.exposureTime.step || 100;
+            } else {
+                shutterSlider.min = 0;
+                shutterSlider.max = SHUTTER_SPEEDS.length - 1;
+                shutterSlider.step = 1;
+                shutterSlider.value = 11;
+            }
 
             if (camCapabilities.focusDistance) {
                 focusSlider.min = camCapabilities.focusDistance.min; focusSlider.max = camCapabilities.focusDistance.max; focusSlider.step = camCapabilities.focusDistance.step || 0.01;
@@ -497,16 +542,16 @@
             tempCtx.globalAlpha = 1.0;
             tempCtx.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, tempCanvas.width, tempCanvas.height);
 
-            // Control real de ISO / Exposición compatible con Safari iOS y Android
-            if (simBrightness > 100) {
-                const boost = Math.min(1.0, (simBrightness - 100) / 100);
+            const effectiveExposure = simBrightness * simShutterGain;
+            if (effectiveExposure > 100) {
+                const boost = Math.min(1.0, (effectiveExposure - 100) / 100);
                 tempCtx.globalCompositeOperation = 'screen';
                 tempCtx.globalAlpha = boost * 0.85;
                 tempCtx.drawImage(tempCanvas, 0, 0);
                 tempCtx.globalAlpha = 1.0;
                 tempCtx.globalCompositeOperation = 'source-over';
-            } else if (simBrightness < 100) {
-                const dim = (100 - simBrightness) / 100;
+            } else if (effectiveExposure < 100) {
+                const dim = (100 - effectiveExposure) / 100;
                 tempCtx.fillStyle = `rgba(0, 0, 0, ${dim})`;
                 tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
             }
@@ -526,8 +571,11 @@
 
             const darkAmount = parseInt(baseDarkSlider.value, 10) / 100;
             if (darkAmount > 0) {
-                tempCtx.fillStyle = `rgba(0, 0, 0, ${darkAmount})`;
+                tempCtx.globalCompositeOperation = 'multiply';
+                const shade = Math.round(255 * (1 - darkAmount));
+                tempCtx.fillStyle = `rgb(${shade}, ${shade}, ${shade})`;
                 tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+                tempCtx.globalCompositeOperation = 'source-over';
             }
         }
 
